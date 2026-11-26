@@ -1,0 +1,114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite" // nanti bisa diganti "postgresql" untuk produksi
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id            String         @id @default(cuid())
+  name          String
+  subdomain     String         @unique
+  curfewTime    String         @default("22:00")
+  monthlyQuota  Int            @default(2)
+  announcement  String?
+  createdAt     DateTime       @default(now())
+  users         User[]
+  roster        Roster[]
+  permits       Permit[]
+  notifications Notification[]
+  gateLogs      GateLog[]
+}
+
+// Data dasar siswa yang diisi SEKOLAH. Nomor WA orang tua dikunci di sini.
+model Roster {
+  id          String  @id @default(cuid())
+  tenantId    String
+  nis         String
+  fullName    String
+  kelas       String
+  kamar       String?
+  parentPhone String
+  tenant      Tenant  @relation(fields: [tenantId], references: [id])
+  user        User?
+
+  @@unique([tenantId, nis])
+}
+
+// role: SISWA | WALI | SATPAM
+model User {
+  id           String    @id @default(cuid())
+  tenantId     String
+  role         String
+  name         String
+  loginId      String
+  passwordHash String
+  phone        String?
+  rosterId     String?   @unique
+  createdAt    DateTime  @default(now())
+  tenant       Tenant    @relation(fields: [tenantId], references: [id])
+  roster       Roster?   @relation(fields: [rosterId], references: [id])
+  permits      Permit[]  @relation("StudentPermits")
+  approved     Permit[]  @relation("ApproverPermits")
+  logsStudent  GateLog[] @relation("LogStudent")
+  logsGuard    GateLog[] @relation("LogGuard")
+
+  @@unique([tenantId, loginId])
+}
+
+// type: Pulang | Keluar | Menginap
+// status: PENDING | APPROVED | REJECTED | OUT | RETURNED
+model Permit {
+  id             String    @id @default(cuid())
+  tenantId       String
+  studentId      String
+  type           String    @default("Pulang")
+  category       String
+  reason         String
+  destination    String
+  plannedOut     DateTime?
+  plannedReturn  DateTime?
+  status         String    @default("PENDING")
+  waliNote       String?
+  expectedReturn DateTime? // jadwal kembali RESMI yang ditetapkan wali asrama
+  approvedById   String?
+  decidedAt      DateTime?
+  outAt          DateTime?
+  returnedAt     DateTime?
+  lateNotified   Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  tenant         Tenant    @relation(fields: [tenantId], references: [id])
+  student        User      @relation("StudentPermits", fields: [studentId], references: [id])
+  approver       User?     @relation("ApproverPermits", fields: [approvedById], references: [id])
+  gateLogs       GateLog[]
+}
+
+// type: OUT | IN | DENIED | VIOLATION
+model GateLog {
+  id        String   @id @default(cuid())
+  tenantId  String
+  permitId  String?
+  studentId String?
+  guardId   String
+  type      String
+  note      String?
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  permit    Permit?  @relation(fields: [permitId], references: [id])
+  student   User?    @relation("LogStudent", fields: [studentId], references: [id])
+  guard     User     @relation("LogGuard", fields: [guardId], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  tenantId  String
+  toRole    String?
+  toUserId  String?
+  message   String
+  href      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+}
